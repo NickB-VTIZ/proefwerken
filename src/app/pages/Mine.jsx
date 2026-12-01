@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useApi, Spinner, Icon, Empty, MaterialTable, Notice, Pager } from '../../shared/ui.jsx';
+import { useApi, Spinner, Icon, Empty, Notice, Pager } from '../../shared/ui.jsx';
+import ResultList from '../ResultList.jsx';
 
 const TABS = [
-  { key: 'mine', label: 'Door mij ingediend', query: 'mine=1&status=alle', empty: 'Je hebt nog geen materiaal toegevoegd.' },
+  { key: 'mine', label: 'Mijn uploads', query: 'mine=1&status=alle', empty: 'Je hebt nog geen materiaal toegevoegd.' },
   { key: 'inuse', label: 'Ik gebruik nog', query: 'usedBy=me&status=alle', empty: 'Je hebt nog niets gemarkeerd met "Ik gebruik dit nog".' },
   { key: 'fav', label: 'Favorieten', query: 'favorites=1&status=alle', empty: 'Nog geen favorieten.' },
 ];
@@ -17,11 +18,11 @@ export default function Mine() {
     <>
       <div className="page-head">
         <div>
-          <h1>Mijn materiaal</h1>
+          <h1>Mijn proefwerken</h1>
           <p className="sub">Wat je zelf deelde, wat je nog gebruikt en je favorieten.</p>
         </div>
         <span className="spacer" />
-        <Link to="/materiaal/nieuw" className="btn btn-primary"><Icon name="plus" /> Materiaal toevoegen</Link>
+        <Link to="/materiaal/nieuw" className="btn btn-primary"><Icon name="plus" /> Proefwerk uploaden</Link>
       </div>
       <div className="tabs" role="tablist">
         {TABS.map((t) => (
@@ -39,7 +40,7 @@ export default function Mine() {
       {error && <Notice kind="err">{error.message}</Notice>}
       {data && (data.items.length ? (
         <>
-          <MaterialTable items={data.items} hideAuthor={tab.key === 'mine'} />
+          <ResultList items={data.items} showAuthor={tab.key !== 'mine'} />
           <Pager page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} />
         </>
       ) : (

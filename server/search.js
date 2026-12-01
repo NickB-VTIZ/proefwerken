@@ -49,6 +49,16 @@ export function buildSearch(f, actor) {
   inList('m.subject_id', ids(f.subject));
   inList('m.grade_id', ids(f.grade));
   inList('m.type_id', ids(f.type));
+  inList('m.period_id', ids(f.period));
+  const classes = ids(f.klas);
+  if (classes.length) {
+    where.push(
+      `EXISTS (SELECT 1 FROM material_classes mcf WHERE mcf.material_id = m.id AND mcf.class_id IN (${classes
+        .map(() => '?')
+        .join(',')}))`
+    );
+    params.push(...classes);
+  }
   inList('m.author_id', ids(f.author));
 
   const graden = ids(f.graad).filter((n) => n <= 3);

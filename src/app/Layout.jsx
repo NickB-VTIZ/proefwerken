@@ -26,7 +26,7 @@ export default function Layout() {
           <nav className="nav" aria-label="Hoofdmenu">
             <NavLink to="/" end>Start</NavLink>
             <NavLink to="/zoeken">Zoeken</NavLink>
-            <NavLink to="/mijn">Mijn materiaal</NavLink>
+            <NavLink to="/mijn">Mijn proefwerken</NavLink>
             {['vakgroepbeheerder', 'beheerder'].includes(user.role) && <NavLink to="/vakgroep">Vakgroep</NavLink>}
             {user.role === 'beheerder' && (
               <a href="/beheer" className="nav-beheer"><Icon name="settings" /> Beheer</a>

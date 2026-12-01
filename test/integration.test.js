@@ -94,10 +94,23 @@ t('leerkracht heeft geen toegang tot beheer-API of /beheer', async () => {
 });
 
 t('upload: geldige PDF met metadata, verplichte velden, fout bestandstype', async () => {
-  const meta = { title: 'Integratietest breuken', subjectId: 1, gradeId: 1, schoolYearId: 1, typeId: 2, languageCode: 'nl', status: 'concept', newTags: ['integratietest'], confirmPrivacy: true };
+  const cls = await db.one("SELECT id, grade_id FROM classes WHERE name = '3EM'");
+  const meta = { title: 'Integratietest breuken', subjectId: 1, classIds: [cls.id], periodId: 1, status: 'concept', newTags: ['integratietest'], confirmPrivacy: true };
   const ok = await call('teacher', 'POST', '/api/materials', form(meta, [['toets.pdf', pdf('a')]]));
   assert.equal(ok.status, 201, JSON.stringify(ok.data));
   globalThis.conceptId = ok.data.id;
+  // standaardwaarden + leerjaar/richting afgeleid uit de klas
+  const row = await db.one('SELECT * FROM materials WHERE id = ?', [ok.data.id]);
+  assert.equal(row.grade_id, cls.grade_id);
+  assert.equal(row.language_code, 'nl');
+  assert.ok(row.type_id && row.school_year_id, 'type en schooljaar ingevuld');
+  assert.equal(row.period_id, 1);
+  const detail = await call('teacher', 'GET', `/api/materials/${ok.data.id}`);
+  assert.deepEqual(detail.data.classes, ['3EM']);
+  assert.deepEqual(detail.data.streams, ['Elektromechanische technieken']);
+  const noClass = await call('teacher', 'POST', '/api/materials', form({ ...meta, classIds: [] }, [['t.pdf', pdf('k')]]));
+  assert.equal(noClass.status, 400);
+  assert.ok(noClass.data.errors.classIds);
 
   const noPriv = await call('teacher', 'POST', '/api/materials', form({ ...meta, confirmPrivacy: false }, [['t.pdf', pdf('b')]]));
   assert.equal(noPriv.status, 400);
@@ -187,6 +200,10 @@ t('zoeken en filters', async () => {
   const combo = await call('teacher', 'GET', `/api/materials?subject=${ele.id}&schoolYear=${y.id}`);
   assert.ok(combo.data.total >= 1);
   assert.ok(combo.data.items.every((m) => m.subject === 'Elektriciteit' && m.schoolYear === '2025-2026'));
+  const k3 = await db.one("SELECT id FROM classes WHERE name = '3ELE'");
+  const byClass = await call('teacher', 'GET', `/api/materials?klas=${k3.id}&pageSize=100`);
+  assert.ok(byClass.data.total >= 1);
+  assert.ok(byClass.data.items.every((m) => m.classes.includes('3ELE')));
   const tag = await db.one("SELECT id FROM tags WHERE name = 'goniometrie'");
   const tagged = await call('teacher', 'GET', `/api/materials?tag=${tag.id}`);
   assert.ok(tagged.data.items.every((m) => m.tags.includes('goniometrie')));
@@ -226,6 +243,7 @@ t('verwijderen → prullenbak → herstellen → definitief wissen met bevestigi
 });
 
 t('beheer: dashboard, rapporten en CSV-export', async () => {
+  assert.equal((await fetch(base + '/api/health', { method: 'HEAD' })).status, 200, 'HEAD op healthcheck');
   const d = await call('admin', 'GET', '/api/admin/dashboard');
   assert.equal(d.status, 200);
   assert.ok(d.data.totals.materials > 0);

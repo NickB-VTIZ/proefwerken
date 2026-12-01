@@ -55,10 +55,15 @@ test('Content-Disposition met UTF-8-naam', () => {
 test('metadata: verplichte velden en persoonsgegevens', () => {
   const r = validateMeta({ title: 'ab' });
   assert.equal(r.ok, false);
-  for (const k of ['title', 'subjectId', 'gradeId', 'schoolYearId', 'typeId', 'languageCode']) assert.ok(r.errors[k], k);
-  const ok = validateMeta({ title: 'Toets breuken', subjectId: 1, gradeId: 1, schoolYearId: 1, typeId: 1, languageCode: 'nl', newTags: ['  Open Boek '] });
+  for (const k of ['title', 'subjectId', 'classIds']) assert.ok(r.errors[k], k);
+  for (const k of ['gradeId', 'schoolYearId', 'typeId', 'languageCode', 'periodId']) assert.equal(r.errors[k], undefined, `${k} is optioneel`);
+  const ok = validateMeta({ title: 'Toets breuken', subjectId: 1, classIds: [3, '4', 3], periodId: 2, newTags: ['  Open Boek '] });
   assert.equal(ok.ok, true);
+  assert.deepEqual(ok.value.classIds, [3, 4]);
+  assert.equal(ok.value.periodId, 2);
+  assert.equal(ok.value.status, 'gepubliceerd');
   assert.deepEqual(ok.value.newTags, ['open boek']);
+  assert.equal(validateMeta({ title: 'abc', subjectId: 1, classIds: ['x'] }).errors.classIds, 'Ongeldige klas.');
   assert.equal(findPii('mail jan.peeters@school.be'), 'een e-mailadres');
   assert.equal(findPii('RRN 85.07.30-033.28'), 'een rijksregisternummer');
   assert.equal(findPii('Proefwerk 2025-2026 hoofdstuk 3'), null);

@@ -3,6 +3,30 @@
 Alle noemenswaardige wijzigingen aan het Proefwerkenarchief. Versienummers volgen
 [Semantic Versioning](https://semver.org/lang/nl/): MAJOR.MINOR.PATCH.
 
+## 1.1.0 — 2026-12-01
+
+Eenvoudiger en rustiger voor leerkrachten.
+
+### Toegevoegd
+- **Klassen**: bij het uploaden duidt de leerkracht aan voor welke klas(sen) het proefwerk is (keuzeknoppen per leerjaar). Leerjaar en richting worden automatisch afgeleid. Beheer via **Beheer → Klassen**.
+- **Periodes** (Trimester 1–3, Herexamen, Doorlopend), beheerbaar via **Beheer → Periodes**.
+- Zoeken en filteren op klas en periode; klas en periode zichtbaar in lijsten, fiche en CSV-export.
+
+### Gewijzigd
+- **Uploadpagina** herwerkt tot één scherm: bestand → titel (automatisch uit de bestandsnaam) → vak → periode → klas(sen). Type (standaard *Proefwerk*), schooljaar (standaard huidig), taal, omschrijving, tags en zichtbaarheid staan onder **Meer details**.
+- Verplicht zijn nu enkel: bestand, titel, vak en klas.
+- **Startpagina** rustiger: grote uploadknop, zoekbalk, *Mijn proefwerken*, *Nog in gebruik door mij* en *Recent toegevoegd* als compacte lijst.
+- **Zoeken**: vijf basisfilters (vak, klas, schooljaar, periode, type); overige filters onder **Meer filters**. Compacte lijstweergave (of tabel).
+- **Detailpagina** compacter: kerngegevens op één regel, opmerkingen en versiegeschiedenis inklapbaar.
+- "Ontbrekende metadata" kijkt nu naar vak, klas, periode, schooljaar, type en bestand.
+
+### Opgelost
+- `HEAD`-aanvragen (bv. `curl -I`) op API-routes gaven 405.
+- README: datamappen eerst aanmaken op Synology (`mkdir -p data/mysql data/files`).
+
+### Migratie
+- `002_klassen_periodes.sql` loopt automatisch bij de start. Bestaande demo-installaties (`SEED_DEMO=1`) krijgen demoklassen en het demomateriaal wordt eraan gekoppeld.
+
 ## 1.0.0 — 2026-12-01
 
 Eerste werkende versie.

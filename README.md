@@ -1,6 +1,6 @@
 # Proefwerkenarchief — VTI Zandhoven
 
-**Versie 1.0.0** · zie [CHANGELOG.md](CHANGELOG.md) (ook zichtbaar in de app via de voettekst → *wijzigingslog*).
+**Versie 1.1.0** · zie [CHANGELOG.md](CHANGELOG.md) (ook zichtbaar in de app via de voettekst → *wijzigingslog*).
 
 Webapplicatie waarin leerkrachten proefwerken, toetsen, taken, examens, verbetersleutels en ander
 evaluatiemateriaal opslaan, terugvinden, raadplegen en hergebruiken — zodat waardevol materiaal niet
@@ -56,6 +56,7 @@ waar je geen toegang toe hebt geeft `404` (er lekt zelfs niet uit dat het bestaa
 unzip proefwerkenarchief-v1.0.0.zip && cd proefwerkenarchief
 cp .env.example .env
 nano .env                      # minstens DB_PASSWORD, DB_ROOT_PASSWORD en AUTH_SECRET invullen
+mkdir -p data/mysql data/files backups   # Synology maakt bind-mountmappen niet zelf aan
 #   AUTH_SECRET genereren:  openssl rand -base64 48
 docker compose up -d --build
 docker compose logs -f app     # wacht op "luistert op poort 3000"
@@ -153,7 +154,7 @@ docker compose up -d --build
 - Nieuwe migratie toevoegen: maak `server/migrations/002_iets.sql` (nooit een bestaande migratie wijzigen).
 - Demodata achteraf toevoegen: `docker compose exec app node server/seed.js --force`
 
-Belangrijkste tabellen: `users`, `user_subjects` (vakgroepbeheerder ↔ vakken), `subjects`, `grades`,
+Belangrijkste tabellen: `classes` + `material_classes` (klassen), `periods`, `users`, `user_subjects` (vakgroepbeheerder ↔ vakken), `subjects`, `grades`,
 `streams`, `school_years`, `material_types`, `languages`, `tag_categories`, `tags`, `materials`,
 `material_streams`, `material_tags`, `material_files` (met `added_in_version`/`removed_in_version`),
 `material_versions` (momentopname per versie), `material_users` ("nog in gebruik"),
@@ -177,11 +178,12 @@ KEEP_DAYS=30 ./scripts/backup.sh       # en back-ups ouder dan 30 dagen opruimen
 
 **Eerste keer**
 1. Meld aan als `nick` / `admin` → klik **Beheer** (rechtsboven) → `/beheer`.
-2. **Lijsten**: kijk vakken, richtingen, leerjaren, schooljaren en types na (demodata aanpassen of verwijderen; wat in gebruik is kan je enkel deactiveren). Markeer het huidige schooljaar.
-3. **Tagcategorieën/Tags**: "Thema" en "Leerplandoel" zijn beheerde keuzelijsten (enkel beheerders voegen waarden toe); "Vrije tag" is vrij. Voeg samen wat dubbel is.
-4. Na de Smartschool-koppeling: laat collega's aanmelden, en ken via **Gebruikers & rollen** vakgroepbeheerders hun vakken toe. Je kan accounts ook vooraf aanmaken (op Smartschool-gebruikersnaam).
-5. Zet je eigen Smartschool-ID in `SUPERADMIN_SSO_IDS` en daarna `LOCAL_LOGIN=0`.
-6. Demodata verwijderen voor de echte start: de eenvoudigste weg is een lege database
+2. **Klassen**: maak de klassen van dit schooljaar aan (bv. 3EM → leerjaar *3de jaar*, richting *Elektromechanische technieken*). Leerkrachten kiezen die bij elke upload. Klassen van vorig jaar zet je op inactief, niet verwijderen.
+3. **Lijsten**: kijk vakken, periodes, richtingen, leerjaren, schooljaren en types na (demodata aanpassen of verwijderen; wat in gebruik is kan je enkel deactiveren). Markeer het huidige schooljaar.
+4. **Tagcategorieën/Tags**: "Thema" en "Leerplandoel" zijn beheerde keuzelijsten (enkel beheerders voegen waarden toe); "Vrije tag" is vrij. Voeg samen wat dubbel is.
+5. Na de Smartschool-koppeling: laat collega's aanmelden, en ken via **Gebruikers & rollen** vakgroepbeheerders hun vakken toe. Je kan accounts ook vooraf aanmaken (op Smartschool-gebruikersnaam).
+6. Zet je eigen Smartschool-ID in `SUPERADMIN_SSO_IDS` en daarna `LOCAL_LOGIN=0`.
+7. Demodata verwijderen voor de echte start: de eenvoudigste weg is een lege database
    (`docker compose down && rm -rf data && docker compose up -d` met `SEED_DEMO=0`) — **enkel vóór er echt materiaal in staat**.
 
 **Opvolging** (beheerportaal)

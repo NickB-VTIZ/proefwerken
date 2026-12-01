@@ -72,7 +72,7 @@ export function createHandler(router = createRouter()) {
         if (!['GET', 'HEAD'].includes(req.method) && !String(req.headers.authorization || '').startsWith('Bearer ')) {
           if (req.headers['x-requested-with'] !== 'proefwerkenarchief') throw new HttpError(403, 'Ongeldige aanvraag (CSRF).');
         }
-        const m = router.match(req.method, pathname);
+        const m = router.match(req.method === 'HEAD' ? 'GET' : req.method, pathname);
         if (!m) throw new HttpError(404, 'Onbekende API-route.');
         if (m.methodNotAllowed) throw new HttpError(405, 'Methode niet toegelaten.');
         await m.handler(req, res, { params: m.params, url });

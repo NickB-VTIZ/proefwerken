@@ -4,6 +4,8 @@ import { api } from '../../shared/api.js';
 import { useApi, Spinner, Notice, Modal, ConfirmModal, useToast, Icon } from '../../shared/ui.jsx';
 
 const META = {
+  classes: { title: 'Klassen', sub: 'Leerkrachten kiezen bij uploaden voor welke klas(sen) het proefwerk is. Leerjaar en richting worden uit de klas afgeleid.' },
+  periods: { title: 'Periodes', sub: 'Trimesters, examenperiodes… (optioneel bij uploaden).' },
   subjects: { title: 'Vakken', sub: 'Vakken waarvoor materiaal kan worden ingediend.' },
   streams: { title: 'Richtingen', sub: 'Studierichtingen (optioneel per materiaal, meerdere mogelijk).' },
   grades: { title: 'Leerjaren', sub: 'Leerjaren met hun graad (1–3). De volgorde bepaalt de sortering.' },
@@ -14,13 +16,13 @@ const META = {
 const BOOL = ['is_active', 'is_current', 'is_managed'];
 const NUM = ['graad', 'sort_order'];
 
-function EditRow({ kind, columns, row, onClose, onSaved }) {
+function EditRow({ kind, columns, refs = {}, row, onClose, onSaved }) {
   const toast = useToast();
   const [v, setV] = useState(() => Object.fromEntries(Object.keys(columns).map((c) => [c, row ? row[c] ?? '' : c === 'is_active' ? 1 : c === 'sort_order' ? 0 : ''])));
   const [err, setErr] = useState('');
   const save = async () => {
     setErr('');
-    const body = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, BOOL.includes(k) ? Boolean(Number(x)) : NUM.includes(k) ? (x === '' ? null : Number(x)) : x]));
+    const body = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, BOOL.includes(k) ? Boolean(Number(x)) : NUM.includes(k) || refs[k] ? (x === '' || x == null ? null : Number(x)) : x]));
     try {
       await api(`/api/admin/lists/${kind}${row ? `/${row.id}` : ''}`, { method: row ? 'PUT' : 'POST', body });
       toast('Opgeslagen.');
@@ -39,6 +41,14 @@ function EditRow({ kind, columns, row, onClose, onSaved }) {
             <label key={c} className="checkbox">
               <input type="checkbox" checked={Boolean(Number(v[c]))} onChange={(e) => setV({ ...v, [c]: e.target.checked ? 1 : 0 })} />
               <span>{label}</span>
+            </label>
+          ) : refs[c] ? (
+            <label key={c} className="field">
+              <span className="label">{label}</span>
+              <select value={v[c] ?? ''} onChange={(e) => setV({ ...v, [c]: e.target.value })}>
+                <option value="">— geen —</option>
+                {refs[c].map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+              </select>
             </label>
           ) : (
             <label key={c} className="field">
@@ -61,6 +71,8 @@ export default function Lists() {
   const [edit, setEdit] = useState(null);
   const [del, setDel] = useState(null);
   const cols = data?.columns || {};
+  const refs = data?.refs || {};
+  const refName = (c, id) => refs[c]?.find((o) => o.id === id)?.name;
   const toggleActive = async (r) => {
     try {
       await api(`/api/admin/lists/${kind}/${r.id}`, { method: 'PUT', body: { is_active: !r.is_active } });
@@ -91,7 +103,7 @@ export default function Lists() {
               {data.items.map((r) => (
                 <tr key={r.id} style={r.is_active === 0 ? { opacity: 0.55 } : undefined}>
                   {Object.keys(cols).map((c) => (
-                    <td key={c}>{BOOL.includes(c) ? (r[c] ? 'ja' : 'nee') : r[c] ?? '—'}</td>
+                    <td key={c}>{BOOL.includes(c) ? (r[c] ? 'ja' : 'nee') : refs[c] ? refName(c, r[c]) || '—' : r[c] ?? '—'}</td>
                   ))}
                   <td className="num">{r.usage}</td>
                   <td className="nowrap">
@@ -107,7 +119,7 @@ export default function Lists() {
           </table>
         </div>
       )}
-      {edit && <EditRow kind={kind} columns={cols} row={edit === 'new' ? null : edit} onClose={() => setEdit(null)} onSaved={reload} />}
+      {edit && <EditRow kind={kind} columns={cols} refs={refs} row={edit === 'new' ? null : edit} onClose={() => setEdit(null)} onSaved={reload} />}
       {del && (
         <ConfirmModal title="Verwijderen?" danger confirmLabel="Verwijderen" onClose={() => setDel(null)}
           onConfirm={async () => { await api(`/api/admin/lists/${kind}/${del.id}`, { method: 'DELETE' }); toast('Verwijderd.'); reload(); }}>

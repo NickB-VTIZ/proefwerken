@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, upload } from '../../shared/api.js';
 import { Spinner, Icon, Notice, useToast, ConfirmModal } from '../../shared/ui.jsx';
-import { fmtBytes, fileKind, STATUS_LABELS } from '../../shared/format.js';
+import { fmtBytes, fileKind } from '../../shared/format.js';
 import { useLookups } from '../context.js';
 
 function Field({ label, required, error, hint, children }) {
@@ -18,11 +18,46 @@ function Field({ label, required, error, hint, children }) {
 
 const PrivacyWarning = () => (
   <Notice kind="warn" icon="shield">
-    <strong>Privacy: anonimiseer eerst.</strong> Upload geen documenten met namen van leerlingen, puntenlijsten,
-    ingevulde kopijen, foto's van leerlingen of andere persoonsgegevens. Verwijder die gegevens vóór je uploadt.
-    Zet ook in titel, omschrijving en tags geen persoonsgegevens.
+    <strong>Enkel geanonimiseerde documenten.</strong> Geen namen van leerlingen, punten, ingevulde kopijen of foto's.
   </Notice>
 );
+
+/** Klaskeuze: chips per leerjaar. */
+function ClassPicker({ classes, value, onChange, error }) {
+  const groups = [];
+  for (const c of classes) {
+    const g = c.grade || 'Overige';
+    let grp = groups.find((x) => x.name === g);
+    if (!grp) groups.push((grp = { name: g, items: [] }));
+    grp.items.push(c);
+  }
+  const toggle = (id) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
+  return (
+    <fieldset className={`classpicker${error ? ' invalid' : ''}`}>
+      <legend className="label">Voor welke klas(sen)?<span className="req" aria-hidden="true">*</span><span className="sr-only"> (verplicht)</span></legend>
+      {!classes.length && <Notice kind="info">Er zijn nog geen klassen. De beheerder kan ze toevoegen via Beheer → Klassen.</Notice>}
+      {groups.map((g) => (
+        <div key={g.name} className="cp-row">
+          <span className="cp-grade">{g.name}</span>
+          <div className="quick" style={{ marginTop: 0 }}>
+            {g.items.map((c) => {
+              const on = value.includes(c.id);
+              return (
+                <button type="button" key={c.id} className={`chip${on ? ' active' : ''}`} aria-pressed={on} onClick={() => toggle(c.id)}>
+                  {c.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+      {error && <div className="err" role="alert">{error}</div>}
+    </fieldset>
+  );
+}
+
+const titleFromFile = (name) =>
+  name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^./, (c) => c.toUpperCase());
 
 function Dropzone({ files, setFiles, limits }) {
   const input = useRef(null);
@@ -57,9 +92,9 @@ function Dropzone({ files, setFiles, limits }) {
         onDrop={(e) => { e.preventDefault(); setDrag(false); add([...e.dataTransfer.files]); }}
       >
         <Icon name="download" className="icon" />
-        <strong>Sleep bestanden hierheen of klik om te kiezen</strong>
+        <strong>{files.length ? 'Nog een bestand toevoegen' : 'Sleep je bestand hierheen of klik om te kiezen'}</strong>
         <span className="small muted">
-          PDF, Word, PowerPoint, Excel, OpenDocument, ZIP, afbeeldingen · max. {limits.maxMb} MB per bestand · max. {limits.maxFiles} bestanden
+          Meerdere bestanden mag (bv. proefwerk + verbetersleutel) · PDF, Word, PowerPoint, Excel, ZIP · max. {limits.maxMb} MB
         </span>
         <input ref={input} type="file" multiple hidden accept={limits.extensions.map((e) => `.${e}`).join(',')}
           onChange={(e) => { add([...e.target.files]); e.target.value = ''; }} />
@@ -169,9 +204,8 @@ function FilesManager({ m, limits, onDone }) {
     }
   };
   return (
-    <section className="panel" aria-labelledby="h-fm">
-      <h2 id="h-fm">Bestanden (nieuwe versie)</h2>
-      <p className="muted small">Elke wijziging aan de bestanden maakt een nieuwe versie. Oude bestanden blijven bewaard in de versiegeschiedenis.</p>
+    <section aria-label="Bestanden beheren">
+      <p className="muted small">Oude bestanden blijven bewaard in de versiegeschiedenis.</p>
       <ul className="file-list" style={{ marginBottom: '1rem' }}>
         {m.files.map((f) => (
           <li key={f.id} className="file-item">
@@ -218,8 +252,9 @@ export default function MaterialForm() {
   const [m, setM] = useState(null);
   const [loadErr, setLoadErr] = useState('');
   const [f, setF] = useState({
-    title: '', description: '', usageTips: '', subjectId: '', gradeId: '', schoolYearId: '', typeId: '',
-    languageCode: 'nl', streamIds: [], tagIds: [], newTags: [], status: 'gepubliceerd', changeNote: '',
+    title: '', subjectId: '', classIds: [], periodId: '',
+    typeId: '', schoolYearId: '', languageCode: 'nl', description: '', usageTips: '',
+    tagIds: [], newTags: [], status: 'gepubliceerd', changeNote: '',
   });
   const [files, setFiles] = useState([]);
   const [alsoInUse, setAlsoInUse] = useState(true);
@@ -234,9 +269,10 @@ export default function MaterialForm() {
         if (!d.permissions.edit) return setLoadErr('Je mag dit materiaal niet aanpassen.');
         setM(d);
         setF((x) => ({
-          ...x, title: d.title, description: d.description || '', usageTips: d.usageTips || '', subjectId: d.subjectId || '',
-          gradeId: d.gradeId || '', schoolYearId: d.schoolYearId || '', typeId: d.typeId || '', languageCode: d.language || 'nl',
-          streamIds: d.streamList.map((s) => s.id), tagIds: d.tagList.map((t) => t.id), newTags: [], status: d.status,
+          ...x, title: d.title, subjectId: d.subjectId || '', classIds: d.classList.map((c) => c.id), periodId: d.periodId || '',
+          typeId: d.typeId || '', schoolYearId: d.schoolYearId || '', languageCode: d.language || 'nl',
+          description: d.description || '', usageTips: d.usageTips || '',
+          tagIds: d.tagList.map((t) => t.id), newTags: [], status: d.status,
         }));
       })
       .catch((e) => setLoadErr(e.message));
@@ -245,12 +281,22 @@ export default function MaterialForm() {
     if (isEdit) loadMaterial();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  // standaardwaarden voor nieuw materiaal
   useEffect(() => {
-    if (!isEdit && lookups && !f.schoolYearId) {
-      const cur = lookups.schoolYears.find((y) => y.isCurrent);
-      if (cur) setF((x) => ({ ...x, schoolYearId: cur.id }));
-    }
-  }, [lookups, isEdit, f.schoolYearId]);
+    if (isEdit || !lookups) return;
+    setF((x) => ({
+      ...x,
+      schoolYearId: x.schoolYearId || lookups.schoolYears.find((y) => y.isCurrent)?.id || lookups.schoolYears[0]?.id || '',
+      typeId: x.typeId || lookups.types.find((t) => t.name === 'Proefwerk')?.id || lookups.types[0]?.id || '',
+    }));
+  }, [lookups, isEdit]);
+
+  // titel automatisch uit de eerste bestandsnaam
+  const onFiles = (list) => {
+    setFiles(list);
+    if (!isEdit && list.length && !f.title.trim()) setF((x) => ({ ...x, title: titleFromFile(list[0].name) }));
+  };
 
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const statuses = useMemo(() => (m ? m.permissions.statuses : ['concept', 'gepubliceerd']), [m]);
@@ -260,10 +306,11 @@ export default function MaterialForm() {
 
   const validate = () => {
     const e = {};
-    if (f.title.trim().length < 3) e.title = 'Titel is verplicht (minstens 3 tekens).';
-    for (const [k, l] of [['typeId', 'Type'], ['subjectId', 'Vak'], ['gradeId', 'Leerjaar'], ['schoolYearId', 'Schooljaar'], ['languageCode', 'Taal']]) if (!f[k]) e[k] = `${l} is verplicht.`;
-    if (!isEdit && !files.length) e.files = 'Voeg minstens één bestand toe.';
-    if (!isEdit && !confirmPrivacy) e.confirmPrivacy = 'Bevestiging is verplicht.';
+    if (!isEdit && !files.length) e.files = 'Kies een bestand.';
+    if (f.title.trim().length < 3) e.title = 'Geef een titel (minstens 3 tekens).';
+    if (!f.subjectId) e.subjectId = 'Kies een vak.';
+    if (!f.classIds.length) e.classIds = 'Kies minstens één klas.';
+    if (!isEdit && !confirmPrivacy) e.confirmPrivacy = 'Vink dit aan om te kunnen uploaden.';
     return e;
   };
 
@@ -273,18 +320,19 @@ export default function MaterialForm() {
     const e = validate();
     setErrors(e);
     if (Object.keys(e).length) {
-      setFormErr('Vul de verplichte velden aan (gemarkeerd met *).');
-      document.querySelector('.invalid, .err')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setTimeout(() => document.querySelector('.invalid, .err')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 0);
       return;
     }
+    const num = (v) => (v === '' || v == null ? null : Number(v));
     const meta = {
-      ...f,
-      subjectId: Number(f.subjectId), gradeId: Number(f.gradeId), schoolYearId: Number(f.schoolYearId), typeId: Number(f.typeId),
+      title: f.title, subjectId: num(f.subjectId), classIds: f.classIds, periodId: num(f.periodId),
+      typeId: num(f.typeId), schoolYearId: num(f.schoolYearId), languageCode: f.languageCode,
+      description: f.description, usageTips: f.usageTips, tagIds: f.tagIds, newTags: f.newTags, status: f.status,
     };
     try {
       if (isEdit) {
-        await api(`/api/materials/${id}`, { method: 'PUT', body: meta });
-        toast('Wijzigingen opgeslagen (nieuwe versie).');
+        await api(`/api/materials/${id}`, { method: 'PUT', body: { ...meta, changeNote: f.changeNote } });
+        toast('Wijzigingen opgeslagen.');
         nav(`/materiaal/${id}`);
       } else {
         const fd = new FormData();
@@ -292,8 +340,8 @@ export default function MaterialForm() {
         files.forEach((file) => fd.append('files', file, file.name));
         setProgress(0);
         const r = await upload('/api/materials', fd, setProgress);
-        toast('Materiaal toegevoegd. Bedankt om te delen!');
-        if (r.duplicates?.length) toast(`Let op: een identiek bestand bestaat al bij "${r.duplicates[0].title}".`, 'err');
+        toast('Proefwerk opgeslagen. Bedankt om te delen!');
+        if (r.duplicates?.length) toast(`Let op: hetzelfde bestand staat al bij "${r.duplicates[0].title}".`, 'err');
         nav(`/materiaal/${r.id}`);
       }
     } catch (err) {
@@ -303,164 +351,135 @@ export default function MaterialForm() {
     }
   };
 
-  const step = (n, title) => (
-    <div className="row" style={{ marginBottom: '0.9rem' }}>
-      <span className="step-num" aria-hidden="true">{n}</span>
-      <h2 style={{ margin: 0 }}>{title}</h2>
-    </div>
-  );
+  const detailsFilled = Boolean(f.description || f.usageTips || f.tagIds.length || f.newTags.length || f.status === 'concept');
 
   return (
-    <>
+    <div className="narrow">
       <div className="page-head">
         <div>
-          <h1>{isEdit ? 'Materiaal bewerken' : 'Materiaal toevoegen'}</h1>
-          <p className="sub">{isEdit ? m.title : 'Velden met * zijn verplicht. Goede metadata maakt je materiaal vindbaar voor collega\'s.'}</p>
+          <h1>{isEdit ? 'Gegevens aanpassen' : 'Proefwerk uploaden'}</h1>
+          <p className="sub">{isEdit ? m.title : 'Kies het bestand en duid aan voor welk vak en welke klas het is.'}</p>
         </div>
-        <span className="spacer" />
-        <Link className="btn" to={isEdit ? `/materiaal/${id}` : '/'}>Annuleren</Link>
       </div>
 
-      <form onSubmit={submit} noValidate className="stack" style={{ maxWidth: 900 }}>
+      <form onSubmit={submit} noValidate className="panel stack upload-form">
         {!isEdit && (
-          <section className="panel">
-            {step(1, 'Bestanden')}
-            <div className="stack">
-              <PrivacyWarning />
-              <Dropzone files={files} setFiles={setFiles} limits={lookups.upload} />
-              {errors.files && <div className="err" role="alert">{errors.files}</div>}
-            </div>
-          </section>
+          <div>
+            <Dropzone files={files} setFiles={onFiles} limits={lookups.upload} />
+            {errors.files && <div className="err" role="alert">{errors.files}</div>}
+          </div>
         )}
 
-        <section className="panel">
-          {step(isEdit ? 1 : 2, 'Gegevens')}
-          <div className="stack">
-            <Field label="Titel" required error={errors.title} hint="Bv. 'Kerstproefwerk goniometrie — rechthoekige driehoeken'">
-              <input type="text" value={f.title} onChange={set('title')} maxLength={200} required />
-            </Field>
-            <div className="grid-2">
-              <Field label="Type materiaal" required error={errors.typeId}>
-                <select value={f.typeId} onChange={set('typeId')} required>
-                  <option value="">— kies —</option>
+        <Field label="Titel" required error={errors.title} hint={!isEdit ? 'Wordt automatisch ingevuld uit de bestandsnaam — pas gerust aan.' : undefined}>
+          <input type="text" value={f.title} onChange={set('title')} maxLength={200} placeholder="bv. Proefwerk goniometrie" />
+        </Field>
+
+        <div className="grid-2">
+          <Field label="Vak" required error={errors.subjectId}>
+            <select value={f.subjectId} onChange={set('subjectId')}>
+              <option value="">— kies een vak —</option>
+              {lookups.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Periode" error={errors.periodId}>
+            <select value={f.periodId} onChange={set('periodId')}>
+              <option value="">— geen / niet van toepassing —</option>
+              {lookups.periods.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </Field>
+        </div>
+
+        <ClassPicker classes={lookups.classes} value={f.classIds} onChange={(v) => setF({ ...f, classIds: v })} error={errors.classIds} />
+
+        <details className="more" open={detailsFilled || undefined}>
+          <summary>Meer details <span className="muted small">— type, schooljaar, omschrijving, tags (optioneel)</span></summary>
+          <div className="stack" style={{ marginTop: '1rem' }}>
+            <div className="grid-3">
+              <Field label="Type">
+                <select value={f.typeId} onChange={set('typeId')}>
                   {lookups.types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                 </select>
               </Field>
-              <Field label="Vak" required error={errors.subjectId}>
-                <select value={f.subjectId} onChange={set('subjectId')} required>
-                  <option value="">— kies —</option>
-                  {lookups.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </select>
-              </Field>
-              <Field label="Leerjaar" required error={errors.gradeId}>
-                <select value={f.gradeId} onChange={set('gradeId')} required>
-                  <option value="">— kies —</option>
-                  {lookups.grades.map((g) => <option key={g.id} value={g.id}>{g.name}{g.graad ? ` (${g.graad}e graad)` : ''}</option>)}
-                </select>
-              </Field>
-              <Field label="Schooljaar (gemaakt/gebruikt)" required error={errors.schoolYearId}>
-                <select value={f.schoolYearId} onChange={set('schoolYearId')} required>
-                  <option value="">— kies —</option>
+              <Field label="Schooljaar">
+                <select value={f.schoolYearId} onChange={set('schoolYearId')}>
                   {lookups.schoolYears.map((y) => <option key={y.id} value={y.id}>{y.label}{y.isCurrent ? ' (huidig)' : ''}</option>)}
                 </select>
               </Field>
-              <Field label="Taal" required error={errors.languageCode}>
-                <select value={f.languageCode} onChange={set('languageCode')} required>
+              <Field label="Taal">
+                <select value={f.languageCode} onChange={set('languageCode')}>
                   {lookups.languages.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
                 </select>
               </Field>
             </div>
-            <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
-              <legend className="label" style={{ fontWeight: 600, marginBottom: 4 }}>Richting(en) <span className="muted small">— optioneel, laat leeg als het voor alle richtingen geldt</span></legend>
-              <div className="quick" style={{ marginTop: 4 }}>
-                {lookups.streams.map((s) => {
-                  const on = f.streamIds.includes(s.id);
-                  return (
-                    <button type="button" key={s.id} className={`chip${on ? ' active' : ''}`} aria-pressed={on}
-                      onClick={() => setF({ ...f, streamIds: on ? f.streamIds.filter((x) => x !== s.id) : [...f.streamIds, s.id] })}>
-                      {s.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </fieldset>
-            <Field label="Korte omschrijving" error={errors.description} hint="Inhoud, duur, toegelaten hulpmiddelen… Geen namen van leerlingen.">
-              <textarea value={f.description} onChange={set('description')} maxLength={5000} />
+            <Field label="Korte omschrijving" error={errors.description} hint="Inhoud, duur, toegelaten hulpmiddelen…">
+              <textarea value={f.description} onChange={set('description')} maxLength={5000} rows={3} />
             </Field>
-            <Field label="Gebruikstips voor collega's" error={errors.usageTips} hint="Optioneel: wat werkte goed, wat moet je aanpassen?">
-              <textarea value={f.usageTips} onChange={set('usageTips')} maxLength={5000} />
+            <Field label="Tips voor collega's" error={errors.usageTips}>
+              <textarea value={f.usageTips} onChange={set('usageTips')} maxLength={5000} rows={2} />
             </Field>
-          </div>
-        </section>
-
-        <section className="panel">
-          {step(isEdit ? 2 : 3, 'Tags')}
-          <p className="muted small">Kies thema's en leerplandoelen uit de keuzelijst en voeg eventueel vrije tags toe. Tags maken zoeken veel makkelijker.</p>
-          <TagPicker lookups={lookups} tagIds={f.tagIds} setTagIds={(v) => setF({ ...f, tagIds: v })} newTags={f.newTags} setNewTags={(v) => setF({ ...f, newTags: v })} />
-          {(errors.tagIds || errors.newTags) && <div className="err">{errors.tagIds || errors.newTags}</div>}
-        </section>
-
-        <section className="panel">
-          {step(isEdit ? 3 : 4, isEdit ? 'Status en opslaan' : 'Publiceren')}
-          <div className="stack">
+            <div>
+              <span className="label" style={{ fontWeight: 600, display: 'block', marginBottom: 4 }}>Tags</span>
+              <TagPicker lookups={lookups} tagIds={f.tagIds} setTagIds={(v) => setF({ ...f, tagIds: v })} newTags={f.newTags} setNewTags={(v) => setF({ ...f, newTags: v })} />
+              {(errors.tagIds || errors.newTags) && <div className="err">{errors.tagIds || errors.newTags}</div>}
+            </div>
             <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
-              <legend className="label" style={{ fontWeight: 600 }}>Status</legend>
+              <legend className="label" style={{ fontWeight: 600 }}>Zichtbaarheid</legend>
               {statuses.map((s) => (
                 <label key={s} className="checkbox" style={{ marginTop: 6 }}>
                   <input type="radio" name="status" checked={f.status === s} onChange={() => setF({ ...f, status: s })} />
                   <span>
-                    <strong>{STATUS_LABELS[s]}</strong>{' '}
-                    <span className="muted small">
-                      {s === 'concept' && '— enkel zichtbaar voor jou en de vakgroepbeheerder'}
-                      {s === 'gepubliceerd' && '— zichtbaar voor alle collega\'s'}
-                      {s === 'gearchiveerd' && '— niet meer actief, wel raadpleegbaar'}
-                    </span>
+                    {s === 'gepubliceerd' && <>Zichtbaar voor alle collega's</>}
+                    {s === 'concept' && <>Concept — enkel voor mij en de vakgroepbeheerder</>}
+                    {s === 'gearchiveerd' && <>Gearchiveerd — niet meer actief, wel raadpleegbaar</>}
                   </span>
                 </label>
               ))}
             </fieldset>
-            {isEdit ? (
-              <Field label="Wat heb je aangepast?" hint="Komt in de versiegeschiedenis.">
-                <input type="text" value={f.changeNote} onChange={set('changeNote')} maxLength={300} />
-              </Field>
-            ) : (
-              <>
-                <label className="checkbox">
-                  <input type="checkbox" checked={alsoInUse} onChange={(e) => setAlsoInUse(e.target.checked)} />
-                  <span>Ik gebruik dit materiaal zelf (nog) — toon mij als actieve gebruiker</span>
-                </label>
-                <label className={`checkbox${errors.confirmPrivacy ? ' invalid' : ''}`}>
-                  <input type="checkbox" checked={confirmPrivacy} onChange={(e) => setConfirmPrivacy(e.target.checked)} />
-                  <span>
-                    Ik bevestig dat de documenten <strong>geen leerlinggegevens</strong> (namen, punten, ingevulde kopijen…) bevatten of geanonimiseerd zijn.
-                    <span className="req" aria-hidden="true">*</span>
-                  </span>
-                </label>
-                {errors.confirmPrivacy && <div className="err">{errors.confirmPrivacy}</div>}
-              </>
-            )}
-            {progress !== null && (
-              <div>
-                <div className="small muted">Uploaden… {progress}%</div>
-                <div className="progress"><div style={{ width: `${progress}%` }} /></div>
-              </div>
-            )}
-            {formErr && <Notice kind="err" role="alert">{formErr}</Notice>}
-            <div className="row">
-              <button className="btn btn-primary btn-lg" disabled={progress !== null}>
-                <Icon name="check" /> {isEdit ? 'Wijzigingen opslaan' : 'Materiaal toevoegen'}
-              </button>
-              <Link className="btn btn-lg" to={isEdit ? `/materiaal/${id}` : '/'}>Annuleren</Link>
-            </div>
           </div>
-        </section>
+        </details>
+
+        {isEdit ? (
+          <Field label="Wat heb je aangepast?" hint="Optioneel — komt in de versiegeschiedenis.">
+            <input type="text" value={f.changeNote} onChange={set('changeNote')} maxLength={300} />
+          </Field>
+        ) : (
+          <div className="stack">
+            <PrivacyWarning />
+            <label className={`checkbox${errors.confirmPrivacy ? ' invalid' : ''}`}>
+              <input type="checkbox" checked={confirmPrivacy} onChange={(e) => setConfirmPrivacy(e.target.checked)} />
+              <span>Dit document bevat <strong>geen leerlinggegevens</strong>.<span className="req" aria-hidden="true">*</span></span>
+            </label>
+            {errors.confirmPrivacy && <div className="err">{errors.confirmPrivacy}</div>}
+            <label className="checkbox">
+              <input type="checkbox" checked={alsoInUse} onChange={(e) => setAlsoInUse(e.target.checked)} />
+              <span>Ik gebruik dit proefwerk zelf nog</span>
+            </label>
+          </div>
+        )}
+
+        {progress !== null && (
+          <div>
+            <div className="small muted">Uploaden… {progress}%</div>
+            <div className="progress"><div style={{ width: `${progress}%` }} /></div>
+          </div>
+        )}
+        {formErr && <Notice kind="err" role="alert">{formErr}</Notice>}
+        <div className="row">
+          <button className="btn btn-primary btn-lg" disabled={progress !== null}>
+            <Icon name={isEdit ? 'check' : 'download'} /> {isEdit ? 'Opslaan' : 'Uploaden'}
+          </button>
+          <Link className="btn btn-lg btn-ghost" to={isEdit ? `/materiaal/${id}` : '/'}>Annuleren</Link>
+        </div>
       </form>
 
       {isEdit && (
-        <div style={{ maxWidth: 900, marginTop: '1rem' }}>
-          <FilesManager m={m} limits={lookups.upload} onDone={loadMaterial} />
-        </div>
+        <details className="panel more" style={{ marginTop: '1rem' }}>
+          <summary><strong>Bestanden vervangen of toevoegen</strong> <span className="muted small">— maakt een nieuwe versie</span></summary>
+          <div style={{ marginTop: '1rem' }}>
+            <FilesManager m={m} limits={lookups.upload} onDone={loadMaterial} />
+          </div>
+        </details>
       )}
-    </>
+    </div>
   );
 }

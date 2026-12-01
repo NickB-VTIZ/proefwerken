@@ -91,7 +91,12 @@ export function registerCoreRoutes(router) {
 
   router.get('/api/lookups', async (req, res) => {
     await requireUser(req);
-    const [subjects, grades, streams, schoolYears, types, languages, tagCategories, tags, authors, teachers] = await Promise.all([
+    const [classes, periods, subjects, grades, streams, schoolYears, types, languages, tagCategories, tags, authors, teachers] = await Promise.all([
+      query(
+        `SELECT c.id, c.name, c.grade_id, c.stream_id, g.name AS grade, g.graad FROM classes c
+           LEFT JOIN grades g ON g.id = c.grade_id WHERE c.is_active = 1 ORDER BY g.sort_order, c.sort_order, c.name`
+      ),
+      query('SELECT id, name FROM periods WHERE is_active = 1 ORDER BY sort_order, name'),
       query('SELECT id, name, code FROM subjects WHERE is_active = 1 ORDER BY name'),
       query('SELECT id, name, graad FROM grades WHERE is_active = 1 ORDER BY sort_order, name'),
       query('SELECT id, name, code FROM streams WHERE is_active = 1 ORDER BY name'),
@@ -113,6 +118,8 @@ export function registerCoreRoutes(router) {
       ),
     ]);
     sendJson(res, 200, {
+      classes: classes.map((c) => ({ id: c.id, name: c.name, gradeId: c.grade_id, streamId: c.stream_id, grade: c.grade, graad: c.graad })),
+      periods,
       subjects,
       grades,
       streams,

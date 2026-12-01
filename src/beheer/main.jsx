@@ -43,7 +43,9 @@ function Shell({ user, counts }) {
           <L to="/prullenbak" icon="trash" pill={counts?.trash || null}>Prullenbak</L>
           <div className="grp">Organisatie</div>
           <L to="/gebruikers" icon="users">Gebruikers &amp; rollen</L>
+          <L to="/lijsten/classes" icon="list2">Klassen</L>
           <L to="/lijsten/subjects" icon="list2">Vakken</L>
+          <L to="/lijsten/periods" icon="list2">Periodes</L>
           <L to="/lijsten/streams" icon="list2">Richtingen</L>
           <L to="/lijsten/grades" icon="list2">Leerjaren</L>
           <L to="/lijsten/school-years" icon="list2">Schooljaren</L>

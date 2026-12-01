@@ -62,6 +62,23 @@ export const LISTS = {
     cols: { name: ['Naam', str(60, true)], sort_order: ['Volgorde', int(0, 999, false)], is_active: ['Actief', bool()] },
     usage: 'SELECT COUNT(*) AS n FROM materials WHERE type_id = ?',
   },
+  classes: {
+    table: 'classes', label: 'Klas', order: 'sort_order, name',
+    cols: {
+      name: ['Klas', str(40, true)],
+      grade_id: ['Leerjaar', int(1, 1e9)],
+      stream_id: ['Richting', int(1, 1e9)],
+      sort_order: ['Volgorde', int(0, 999, false)],
+      is_active: ['Actief', bool()],
+    },
+    refs: { grade_id: 'SELECT id, name FROM grades ORDER BY sort_order, name', stream_id: 'SELECT id, name FROM streams ORDER BY name' },
+    usage: 'SELECT COUNT(*) AS n FROM material_classes WHERE class_id = ?',
+  },
+  periods: {
+    table: 'periods', label: 'Periode', order: 'sort_order, name',
+    cols: { name: ['Naam', str(60, true)], sort_order: ['Volgorde', int(0, 999, false)], is_active: ['Actief', bool()] },
+    usage: 'SELECT COUNT(*) AS n FROM materials WHERE period_id = ?',
+  },
   'tag-categories': {
     table: 'tag_categories', label: 'Tagcategorie', order: 'sort_order, name',
     cols: { name: ['Naam', str(60, true)], is_managed: ['Beheerde keuzelijst', bool()], sort_order: ['Volgorde', int(0, 999, false)] },
@@ -96,28 +113,26 @@ async function settingsMap() {
   return Object.fromEntries(rows.map((r) => [r.key, r.value]));
 }
 
-const MISSING_SQL = `(m.description IS NULL OR m.description = '' OR m.subject_id IS NULL OR m.grade_id IS NULL
-  OR m.school_year_id IS NULL OR m.type_id IS NULL OR m.language_code IS NULL
-  OR NOT EXISTS (SELECT 1 FROM material_tags x WHERE x.material_id = m.id)
+// "Ontbrekende metadata" = wat nodig is om materiaal terug te vinden: vak, klas, periode, schooljaar, type, bestand.
+const MISSING_SQL = `(m.subject_id IS NULL OR m.school_year_id IS NULL OR m.type_id IS NULL OR m.period_id IS NULL
+  OR NOT EXISTS (SELECT 1 FROM material_classes x WHERE x.material_id = m.id)
   OR NOT EXISTS (SELECT 1 FROM material_files y WHERE y.material_id = m.id AND y.removed_in_version IS NULL))`;
 
 function missingFields(r) {
   return [
-    !r.description && 'omschrijving',
     !r.subject_id && 'vak',
-    !r.grade_id && 'leerjaar',
+    !Number(r.class_count) && 'klas',
+    !r.period_id && 'periode',
     !r.school_year_id && 'schooljaar',
     !r.type_id && 'type',
-    !r.language_code && 'taal',
-    !Number(r.tag_count) && 'tags',
     !Number(r.file_count) && 'bestanden',
   ].filter(Boolean);
 }
 
 async function missingList(actor) {
   const rows = await query(
-    `SELECT x.*, m.description, m.grade_id, m.school_year_id, m.type_id,
-            (SELECT COUNT(*) FROM material_tags t WHERE t.material_id = m.id) AS tag_count
+    `SELECT x.*, m.school_year_id, m.type_id,
+            (SELECT COUNT(*) FROM material_classes c WHERE c.material_id = m.id) AS class_count
        FROM (${LIST_SELECT} WHERE m.deleted_at IS NULL AND ${MISSING_SQL}) x JOIN materials m ON m.id = x.id
       ORDER BY x.updated_at DESC LIMIT 500`,
     [actor.id, actor.id]
@@ -245,7 +260,9 @@ export function registerAdminRoutes(router) {
     const def = listDef(params.kind);
     const rows = await query(`SELECT * FROM ${def.table} ORDER BY ${def.order}`);
     for (const r of rows) r.usage = Number((await one(def.usage, [r.id])).n);
-    sendJson(res, 200, { items: rows, columns: Object.fromEntries(Object.entries(def.cols).map(([k, [l]]) => [k, l])) });
+    const refs = {};
+    for (const [col, sql] of Object.entries(def.refs || {})) refs[col] = await query(sql);
+    sendJson(res, 200, { items: rows, columns: Object.fromEntries(Object.entries(def.cols).map(([k, [l]]) => [k, l])), refs });
   });
 
   router.post('/api/admin/lists/:kind', async (req, res, { params }) => {
@@ -633,6 +650,8 @@ export function registerAdminRoutes(router) {
       { label: 'ID', key: 'id' },
       { label: 'Titel', key: 'title' },
       { label: 'Vak', key: 'subject' },
+      { label: 'Klassen', get: (r) => r.classes.join(', ') },
+      { label: 'Periode', key: 'period' },
       { label: 'Leerjaar', key: 'grade' },
       { label: 'Richtingen', get: (r) => r.streams.join(', ') },
       { label: 'Schooljaar', key: 'schoolYear' },

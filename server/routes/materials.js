@@ -25,6 +25,7 @@ import {
   bumpVersion,
   recordVersion,
   findPii,
+  deriveFromClasses,
 } from '../materials.js';
 import { parseMultipart, discardTemp, storeFile, resolveStored, contentDisposition } from '../uploads.js';
 
@@ -34,6 +35,9 @@ export const LIST_SELECT = `
   SELECT m.id, m.title, m.status, m.created_at, m.updated_at, m.download_count, m.needs_review,
          m.language_code, m.author_id, m.subject_id,
          s.name AS subject, g.name AS grade, g.graad, sy.label AS school_year, t.name AS type,
+         m.period_id, pe.name AS period,
+         (SELECT GROUP_CONCAT(c.name ORDER BY c.sort_order, c.name SEPARATOR '${SEP}') FROM material_classes mc
+            JOIN classes c ON c.id = mc.class_id WHERE mc.material_id = m.id) AS classes,
          TRIM(CONCAT(u.first_name, ' ', u.last_name)) AS author,
          (SELECT COUNT(*) FROM material_users mu WHERE mu.material_id = m.id) AS active_users,
          (SELECT GROUP_CONCAT(tg.name ORDER BY tg.name SEPARATOR '${SEP}') FROM material_tags mt
@@ -48,6 +52,7 @@ export const LIST_SELECT = `
     LEFT JOIN grades g ON g.id = m.grade_id
     LEFT JOIN school_years sy ON sy.id = m.school_year_id
     LEFT JOIN material_types t ON t.id = m.type_id
+    LEFT JOIN periods pe ON pe.id = m.period_id
     LEFT JOIN users u ON u.id = m.author_id`;
 
 export function mapListRow(r) {
@@ -61,6 +66,9 @@ export function mapListRow(r) {
     graad: r.graad,
     schoolYear: r.school_year,
     type: r.type,
+    period: r.period || null,
+    periodId: r.period_id || null,
+    classes: r.classes ? r.classes.split(SEP) : [],
     language: r.language_code,
     author: r.author || null,
     authorId: r.author_id,
@@ -94,6 +102,10 @@ async function loadDetail(actor, id) {
   const base = mapListRow(row);
   const streams = await query(
     'SELECT st.id, st.name FROM material_streams ms JOIN streams st ON st.id = ms.stream_id WHERE ms.material_id = ? ORDER BY st.name',
+    [id]
+  );
+  const classList = await query(
+    'SELECT c.id, c.name FROM material_classes mc JOIN classes c ON c.id = mc.class_id WHERE mc.material_id = ? ORDER BY c.sort_order, c.name',
     [id]
   );
   const tags = await query(
@@ -153,6 +165,7 @@ async function loadDetail(actor, id) {
     reviewedAt: m.reviewed_at,
     reviewedBy: reviewer?.name || null,
     streamList: streams,
+    classList,
     tagList: tags.map((t) => ({ id: t.id, name: t.name, category: t.category, categoryId: t.category_id })),
     files: files.filter((f) => f.removed_in_version == null).map(mapFile),
     previousFiles: files.filter((f) => f.removed_in_version != null).map(mapFile),
@@ -256,18 +269,23 @@ export function registerMaterialRoutes(router) {
       if (!ok || errors.files) throw badRequest('Controleer de ingevulde gegevens.', { errors });
       if (!allowedStatuses(actor, null).includes(value.status)) throw forbidden('Deze status mag je niet instellen.');
       await checkLookups(value);
+      await deriveFromClasses(value, { isNew: true });
       const dupes = await duplicateWarnings(files);
 
       const id = await tx(async (q) => {
         const r = await q(
-          `INSERT INTO materials (title, description, usage_tips, subject_id, grade_id, school_year_id, type_id,
+          `INSERT INTO materials (title, description, usage_tips, subject_id, grade_id, school_year_id, period_id, type_id,
                                   language_code, author_id, status, needs_review, current_version)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1)`,
           [value.title, value.description, value.usageTips, value.subjectId, value.gradeId, value.schoolYearId,
-            value.typeId, value.languageCode, actor.id, value.status]
+            value.periodId ?? null, value.typeId, value.languageCode, actor.id, value.status]
         );
         const newTagIds = await ensureFreeTags(q, value.newTags, actor.id);
-        await setRelations(q, r.insertId, { streamIds: value.streamIds, tagIds: [...value.tagIds, ...newTagIds] });
+        await setRelations(q, r.insertId, {
+          classIds: value.classIds,
+          streamIds: value.streamIds,
+          tagIds: [...value.tagIds, ...newTagIds],
+        });
         await insertFiles(q, r.insertId, files, 1, actor.id);
         if (meta.alsoInUse) await q('INSERT IGNORE INTO material_users (material_id, user_id) VALUES (?, ?)', [r.insertId, actor.id]);
         await recordVersion(q, r.insertId, 1, actor.id, 'Eerste versie');
@@ -298,13 +316,15 @@ export function registerMaterialRoutes(router) {
       throw forbidden('Deze status mag je niet instellen.');
     }
     await checkLookups(value);
+    await deriveFromClasses(value);
 
     const version = await tx(async (q) => {
       const sets = [];
       const p = [];
       const map = {
         title: 'title', description: 'description', usageTips: 'usage_tips', subjectId: 'subject_id',
-        gradeId: 'grade_id', schoolYearId: 'school_year_id', typeId: 'type_id', languageCode: 'language_code', status: 'status',
+        gradeId: 'grade_id', schoolYearId: 'school_year_id', periodId: 'period_id', typeId: 'type_id',
+        languageCode: 'language_code', status: 'status',
       };
       for (const [k, col] of Object.entries(map)) {
         if (value[k] !== undefined) {
@@ -322,6 +342,7 @@ export function registerMaterialRoutes(router) {
       if (sets.length) await q(`UPDATE materials SET ${sets.join(', ')} WHERE id = ?`, [...p, id]);
       const newTagIds = value.newTags ? await ensureFreeTags(q, value.newTags, actor.id) : [];
       await setRelations(q, id, {
+        classIds: value.classIds,
         streamIds: value.streamIds,
         tagIds: value.tagIds ? [...value.tagIds, ...newTagIds] : undefined,
       });
@@ -548,9 +569,8 @@ export function registerMaterialRoutes(router) {
     const review = await query(`${LIST_SELECT} WHERE ${inSubj} AND m.needs_review = 1 AND m.status <> 'gearchiveerd' ORDER BY m.updated_at DESC LIMIT 100`, [actor.id, actor.id, ...ids]);
     const concepts = await query(`${LIST_SELECT} WHERE ${inSubj} AND m.status = 'concept' ORDER BY m.updated_at DESC LIMIT 100`, [actor.id, actor.id, ...ids]);
     const missing = await query(
-      `${LIST_SELECT} WHERE ${inSubj} AND (m.description IS NULL OR m.description = '' OR m.grade_id IS NULL OR m.school_year_id IS NULL
-         OR m.type_id IS NULL OR m.language_code IS NULL
-         OR NOT EXISTS (SELECT 1 FROM material_tags x WHERE x.material_id = m.id)) ORDER BY m.updated_at DESC LIMIT 100`,
+      `${LIST_SELECT} WHERE ${inSubj} AND (m.school_year_id IS NULL OR m.type_id IS NULL OR m.period_id IS NULL
+         OR NOT EXISTS (SELECT 1 FROM material_classes x WHERE x.material_id = m.id)) ORDER BY m.updated_at DESC LIMIT 100`,
       [actor.id, actor.id, ...ids]
     );
     const counts = await query(

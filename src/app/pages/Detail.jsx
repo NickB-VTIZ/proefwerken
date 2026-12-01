@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../shared/api.js';
 import { useApi, Spinner, Icon, Notice, StatusBadge, Initials, ConfirmModal, useToast } from '../../shared/ui.jsx';
-import { fmtDate, fmtDateTime, fmtBytes, fileKind, LANG_LABELS, fmtRelative } from '../../shared/format.js';
+import { fmtDate, fmtDateTime, fmtBytes, fileKind, LANG_LABELS } from '../../shared/format.js';
 import { useAuth } from '../context.js';
 
 function FileRow({ f, old }) {
@@ -80,7 +80,6 @@ export default function Detail() {
   };
 
   const streams = m.streamList.map((s) => s.name).join(', ');
-  const tagsByCat = m.tagList.reduce((acc, t) => ((acc[t.category] = acc[t.category] || []).push(t), acc), {});
 
   return (
     <>
@@ -91,13 +90,14 @@ export default function Detail() {
       <div className="page-head" style={{ alignItems: 'flex-start' }}>
         <div style={{ flex: 1, minWidth: 260 }}>
           <h1 className="detail-title">{m.title}</h1>
-          <div className="badges">
-            <StatusBadge status={m.status} />
-            {m.needsReview && m.status !== 'gearchiveerd' && <span className="badge badge-review">ter controle bij vakgroep</span>}
-            {m.subject && <span className="badge badge-subject">{m.subject}</span>}
-            {m.grade && <span className="badge badge-grade">{m.grade}</span>}
-            {m.schoolYear && <span className="badge badge-year">{m.schoolYear}</span>}
-            {m.type && <span className="badge badge-type">{m.type}</span>}
+          <div className="factline">
+            <span><strong>{m.subject || 'geen vak'}</strong></span>
+            {m.classes.length > 0 && <span>Klas: <strong>{m.classes.join(', ')}</strong></span>}
+            {m.period && <span>{m.period}</span>}
+            {m.schoolYear && <span>{m.schoolYear}</span>}
+            {m.type && <span>{m.type}</span>}
+            {m.status !== 'gepubliceerd' && <StatusBadge status={m.status} />}
+            {m.needsReview && m.status !== 'gearchiveerd' && p.review && <span className="badge badge-review">ter controle</span>}
           </div>
         </div>
       </div>
@@ -118,7 +118,7 @@ export default function Detail() {
         <button className={`btn ${m.isFavorite ? 'fav-on' : ''}`} onClick={toggleFav} disabled={busy} aria-pressed={m.isFavorite}>
           <Icon name="star" filled={m.isFavorite} /> {m.isFavorite ? 'Favoriet' : 'Bewaar als favoriet'}
         </button>
-        {p.edit && <Link className="btn" to={`/materiaal/${m.id}/bewerken`}><Icon name="edit" /> Bewerken</Link>}
+        {p.edit && <Link className="btn" to={`/materiaal/${m.id}/bewerken`}><Icon name="edit" /> Aanpassen</Link>}
         {p.review && m.needsReview && <button className="btn" onClick={review} disabled={busy}><Icon name="check" /> Markeer als gecontroleerd</button>}
         {p.archive && <button className="btn" onClick={() => setModal('archive')}><Icon name="archive" /> Archiveren</button>}
         {p.unarchive && <button className="btn" onClick={() => setModal('unarchive')}><Icon name="restore" /> Herstellen uit archief</button>}
@@ -145,19 +145,16 @@ export default function Detail() {
             )}
           </section>
 
-          <section className="panel" aria-labelledby="h-desc">
-            <h2 id="h-desc">Omschrijving</h2>
-            {m.description ? <p style={{ whiteSpace: 'pre-line' }}>{m.description}</p> : <p className="muted">Geen omschrijving.</p>}
-            {m.usageTips && (
-              <>
-                <h3 style={{ marginTop: '1rem' }}>Gebruikstips voor collega's</h3>
-                <Notice kind="info" icon="info"><span style={{ whiteSpace: 'pre-line' }}>{m.usageTips}</span></Notice>
-              </>
-            )}
-          </section>
+          {(m.description || m.usageTips) && (
+            <section className="panel" aria-labelledby="h-desc">
+              <h2 id="h-desc">Omschrijving</h2>
+              {m.description && <p style={{ whiteSpace: 'pre-line' }}>{m.description}</p>}
+              {m.usageTips && <Notice kind="info" icon="info"><strong>Tip:</strong> <span style={{ whiteSpace: 'pre-line' }}>{m.usageTips}</span></Notice>}
+            </section>
+          )}
 
-          <section className="panel" aria-labelledby="h-comments">
-            <h2 id="h-comments">Opmerkingen en ervaringen ({m.comments.length})</h2>
+          <details className="panel more" open={m.comments.length > 0 || undefined}>
+            <summary><h2 id="h-comments" style={{ margin: 0, fontSize: '1.05rem' }}>Opmerkingen van collega's ({m.comments.length})</h2></summary>
             {m.comments.map((c) => (
               <div key={c.id} className="comment">
                 <div className="row small" style={{ gap: 8 }}>
@@ -181,11 +178,11 @@ export default function Detail() {
               </label>
               <div><button className="btn" disabled={busy || comment.trim().length < 2}>Opmerking plaatsen</button></div>
             </form>
-          </section>
+          </details>
 
-          <section className="panel" aria-labelledby="h-versions">
-            <h2 id="h-versions">Versiegeschiedenis</h2>
-            <ol className="timeline">
+          <details className="panel more">
+            <summary><h2 id="h-versions" style={{ margin: 0, fontSize: '1.05rem' }}>Versiegeschiedenis ({m.versions.length})</h2></summary>
+            <ol className="timeline" style={{ marginTop: '0.75rem' }}>
               {m.versions.map((v) => (
                 <li key={v.version}>
                   <strong>Versie {v.version}</strong> — {v.note || 'Gewijzigd'}
@@ -196,7 +193,7 @@ export default function Detail() {
                 </li>
               ))}
             </ol>
-          </section>
+          </details>
         </div>
 
         <aside className="stack">
@@ -222,38 +219,27 @@ export default function Detail() {
           </section>
 
           <section className="panel" aria-labelledby="h-fiche">
-            <h2 id="h-fiche" style={{ fontSize: '1.05rem' }}>Fiche</h2>
+            <h2 id="h-fiche" style={{ fontSize: '1.05rem' }}>Info</h2>
             <dl className="meta-list">
-              <dt>Auteur</dt><dd>{m.author || '—'}</dd>
-              <dt>Vak</dt><dd>{m.subject || '—'}</dd>
-              <dt>Leerjaar</dt><dd>{m.grade || '—'}{m.graad ? ` (${m.graad}${m.graad === 1 ? 'ste' : 'de'} graad)` : ''}</dd>
-              <dt>Richting(en)</dt><dd>{streams || 'alle / niet van toepassing'}</dd>
-              <dt>Schooljaar</dt><dd>{m.schoolYear || '—'}</dd>
-              <dt>Type</dt><dd>{m.type || '—'}</dd>
+              <dt>Geüpload door</dt><dd>{m.author || '—'}</dd>
+              <dt>Klas(sen)</dt><dd>{m.classes.join(', ') || '—'}</dd>
+              <dt>Leerjaar</dt><dd>{m.grade || '—'}</dd>
+              {streams && <><dt>Richting</dt><dd>{streams}</dd></>}
               <dt>Taal</dt><dd>{LANG_LABELS[m.language] || m.language || '—'}</dd>
-              <dt>Aangemaakt</dt><dd>{fmtDate(m.createdAt)}</dd>
-              <dt>Gewijzigd</dt><dd>{fmtDate(m.updatedAt)} <span className="muted small">({fmtRelative(m.updatedAt)})</span></dd>
+              <dt>Gewijzigd</dt><dd>{fmtDate(m.updatedAt)}</dd>
               <dt>Versie</dt><dd>{m.currentVersion}</dd>
               <dt>Downloads</dt><dd>{m.downloads}</dd>
-              <dt>Gecontroleerd</dt><dd>{m.reviewedAt ? `${m.reviewedBy || ''}, ${fmtDate(m.reviewedAt)}` : 'nog niet'}</dd>
             </dl>
           </section>
 
-          <section className="panel" aria-labelledby="h-tags">
-            <h2 id="h-tags" style={{ fontSize: '1.05rem' }}>Tags</h2>
-            {Object.keys(tagsByCat).length ? (
-              Object.entries(tagsByCat).map(([cat, tags]) => (
-                <div key={cat} style={{ marginBottom: '0.6rem' }}>
-                  <div className="small muted">{cat}</div>
-                  <div className="badges">
-                    {tags.map((t) => <Link key={t.id} className="badge badge-tag" to={`/zoeken?tag=${t.id}&status=alle`}>#{t.name}</Link>)}
-                  </div>
-                </div>
-              ))
-            ) : (
-              <p className="muted small">Nog geen tags.</p>
-            )}
-          </section>
+          {m.tagList.length > 0 && (
+            <section className="panel" aria-labelledby="h-tags">
+              <h2 id="h-tags" style={{ fontSize: '1.05rem' }}>Tags</h2>
+              <div className="badges">
+                {m.tagList.map((t) => <Link key={t.id} className="badge badge-tag" to={`/zoeken?tag=${t.id}&status=alle`}>#{t.name}</Link>)}
+              </div>
+            </section>
+          )}
         </aside>
       </div>
 

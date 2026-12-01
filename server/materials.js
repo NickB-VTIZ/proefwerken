@@ -3,14 +3,15 @@ import { query, one } from './db.js';
 import { badRequest, notFound } from './lib/http.js';
 
 export const STATUSES = ['concept', 'gepubliceerd', 'gearchiveerd'];
+// Verplicht bij uploaden: bestand, titel, vak en minstens één klas.
+// Type, schooljaar en taal krijgen een standaardwaarde (Proefwerk, huidig schooljaar, Nederlands);
+// leerjaar en richting worden afgeleid uit de gekozen klassen.
 export const REQUIRED_FIELDS = {
   title: 'Titel',
   subjectId: 'Vak',
-  gradeId: 'Leerjaar',
-  schoolYearId: 'Schooljaar',
-  typeId: 'Type materiaal',
-  languageCode: 'Taal',
+  classIds: 'Klas',
 };
+const OPTIONAL_IDS = { gradeId: 'Leerjaar', schoolYearId: 'Schooljaar', typeId: 'Type', periodId: 'Periode' };
 
 // Eenvoudige controle op persoonsgegevens in metadata (e-mailadressen, rijksregisternummers).
 const PII_PATTERNS = [
@@ -52,33 +53,43 @@ export function validateMeta(input, { partial = false } = {}) {
       out[k] = v || null;
     }
   }
-  for (const k of ['subjectId', 'gradeId', 'schoolYearId', 'typeId']) {
-    if (!partial || has(k)) {
+  if (!partial || has('subjectId')) {
+    const id = toId(input.subjectId);
+    if (Number.isNaN(id)) errors.subjectId = 'Ongeldige keuze.';
+    else if (id === null) errors.subjectId = 'Vak is verplicht.';
+    out.subjectId = id;
+  }
+  for (const [k, label] of Object.entries(OPTIONAL_IDS)) {
+    if (has(k)) {
       const id = toId(input[k]);
-      if (Number.isNaN(id)) errors[k] = 'Ongeldige keuze.';
-      else if (id === null) errors[k] = `${REQUIRED_FIELDS[k]} is verplicht.`;
+      if (Number.isNaN(id)) errors[k] = `Ongeldige ${label.toLowerCase()}.`;
       out[k] = id;
     }
   }
-  if (!partial || has('languageCode')) {
+  if (!partial || has('classIds')) {
+    const arr = Array.isArray(input.classIds) ? input.classIds : [];
+    const ids = [...new Set(arr.map(Number))];
+    if (ids.some((n) => !Number.isInteger(n) || n <= 0)) errors.classIds = 'Ongeldige klas.';
+    else if (!ids.length) errors.classIds = 'Kies minstens één klas.';
+    else if (ids.length > 40) errors.classIds = 'Te veel klassen geselecteerd.';
+    out.classIds = ids;
+  }
+  if (has('languageCode')) {
     const l = String(input.languageCode ?? '').trim().toLowerCase();
-    if (!l) errors.languageCode = 'Taal is verplicht.';
-    else if (!/^[a-z]{2,8}$/.test(l)) errors.languageCode = 'Ongeldige taal.';
-    out.languageCode = l;
+    if (l && !/^[a-z]{2,8}$/.test(l)) errors.languageCode = 'Ongeldige taal.';
+    out.languageCode = l || null;
   }
   if (!partial || has('status')) {
-    const s = String(input.status || 'concept');
+    const s = String(input.status || 'gepubliceerd');
     if (!STATUSES.includes(s)) errors.status = 'Ongeldige status.';
     out.status = s;
   }
-  for (const k of ['streamIds', 'tagIds']) {
-    if (!partial || has(k)) {
-      const arr = Array.isArray(input[k]) ? input[k] : [];
-      const ids = [...new Set(arr.map(Number))];
-      if (ids.some((n) => !Number.isInteger(n) || n <= 0)) errors[k] = 'Ongeldige selectie.';
-      if (ids.length > 40) errors[k] = 'Te veel items geselecteerd.';
-      out[k] = ids;
-    }
+  if (!partial || has('tagIds')) {
+    const arr = Array.isArray(input.tagIds) ? input.tagIds : [];
+    const ids = [...new Set(arr.map(Number))];
+    if (ids.some((n) => !Number.isInteger(n) || n <= 0)) errors.tagIds = 'Ongeldige selectie.';
+    if (ids.length > 40) errors.tagIds = 'Te veel tags geselecteerd.';
+    out.tagIds = ids;
   }
   if (!partial || has('newTags')) {
     const arr = Array.isArray(input.newTags) ? input.newTags : [];
@@ -109,19 +120,46 @@ export async function checkLookups(v) {
   await check('gradeId', 'SELECT id FROM grades WHERE id = ? AND is_active = 1', v.gradeId);
   await check('schoolYearId', 'SELECT id FROM school_years WHERE id = ? AND is_active = 1', v.schoolYearId);
   await check('typeId', 'SELECT id FROM material_types WHERE id = ? AND is_active = 1', v.typeId);
+  await check('periodId', 'SELECT id FROM periods WHERE id = ? AND is_active = 1', v.periodId);
   await check('languageCode', 'SELECT code FROM languages WHERE code = ? AND is_active = 1', v.languageCode);
-  if (v.streamIds?.length) {
+  if (v.classIds?.length) {
     const rows = await query(
-      `SELECT id FROM streams WHERE is_active = 1 AND id IN (${v.streamIds.map(() => '?').join(',')})`,
-      v.streamIds
+      `SELECT id FROM classes WHERE is_active = 1 AND id IN (${v.classIds.map(() => '?').join(',')})`,
+      v.classIds
     );
-    if (rows.length !== v.streamIds.length) errors.streamIds = 'Een gekozen richting bestaat niet.';
+    if (rows.length !== v.classIds.length) errors.classIds = 'Een gekozen klas bestaat niet (meer).';
   }
   if (v.tagIds?.length) {
     const rows = await query(`SELECT id FROM tags WHERE id IN (${v.tagIds.map(() => '?').join(',')})`, v.tagIds);
     if (rows.length !== v.tagIds.length) errors.tagIds = 'Een gekozen tag bestaat niet.';
   }
   if (Object.keys(errors).length) throw badRequest('Controleer de ingevulde gegevens.', { errors });
+}
+
+/**
+ * Vult standaardwaarden aan (type, schooljaar, taal) en leidt leerjaar + richtingen af uit de klassen.
+ * Wijzigt `v` in place. `isNew`: enkel bij nieuw materiaal standaardwaarden zetten.
+ */
+export async function deriveFromClasses(v, { isNew = false } = {}) {
+  if (isNew) {
+    if (!v.typeId) v.typeId = (await one("SELECT id FROM material_types WHERE is_active = 1 ORDER BY name = 'Proefwerk' DESC, sort_order LIMIT 1"))?.id ?? null;
+    if (!v.schoolYearId) v.schoolYearId = (await one('SELECT id FROM school_years WHERE is_active = 1 ORDER BY is_current DESC, label DESC LIMIT 1'))?.id ?? null;
+    if (!v.languageCode) v.languageCode = (await one("SELECT code FROM languages WHERE is_active = 1 ORDER BY code = 'nl' DESC, sort_order LIMIT 1"))?.code ?? null;
+  }
+  if (v.classIds?.length) {
+    const rows = await query(
+      `SELECT c.grade_id, c.stream_id, g.sort_order FROM classes c LEFT JOIN grades g ON g.id = c.grade_id
+        WHERE c.id IN (${v.classIds.map(() => '?').join(',')})`,
+      v.classIds
+    );
+    // leerjaar: het meest voorkomende (bij gelijkstand het laagste)
+    const counts = {};
+    for (const r of rows) if (r.grade_id) counts[r.grade_id] = (counts[r.grade_id] || 0) + 1;
+    const best = Object.entries(counts).sort((a, b) => b[1] - a[1] || Number(a[0]) - Number(b[0]))[0];
+    v.gradeId = best ? Number(best[0]) : null;
+    v.streamIds = [...new Set(rows.map((r) => r.stream_id).filter(Boolean))];
+  }
+  return v;
 }
 
 export async function getMaterialRow(id) {
@@ -148,7 +186,11 @@ export async function ensureFreeTags(q, names, userId) {
   return ids;
 }
 
-export async function setRelations(q, materialId, { streamIds, tagIds }) {
+export async function setRelations(q, materialId, { streamIds, tagIds, classIds }) {
+  if (classIds) {
+    await q('DELETE FROM material_classes WHERE material_id = ?', [materialId]);
+    for (const c of classIds) await q('INSERT INTO material_classes (material_id, class_id) VALUES (?, ?)', [materialId, c]);
+  }
   if (streamIds) {
     await q('DELETE FROM material_streams WHERE material_id = ?', [materialId]);
     for (const s of streamIds) await q('INSERT INTO material_streams (material_id, stream_id) VALUES (?, ?)', [materialId, s]);
@@ -164,8 +206,9 @@ export async function snapshot(q, materialId) {
   const m = (
     await q(
       `SELECT m.title, m.description, m.usage_tips, m.status, m.language_code,
-              s.name AS subject, g.name AS grade, sy.label AS school_year, t.name AS type
+              s.name AS subject, g.name AS grade, sy.label AS school_year, t.name AS type, p.name AS period
          FROM materials m
+         LEFT JOIN periods p ON p.id = m.period_id
          LEFT JOIN subjects s ON s.id = m.subject_id
          LEFT JOIN grades g ON g.id = m.grade_id
          LEFT JOIN school_years sy ON sy.id = m.school_year_id
@@ -178,6 +221,10 @@ export async function snapshot(q, materialId) {
     'SELECT st.name FROM material_streams ms JOIN streams st ON st.id = ms.stream_id WHERE ms.material_id = ? ORDER BY st.name',
     [materialId]
   )).map((r) => r.name);
+  const classes = (await q(
+    'SELECT c.name FROM material_classes mc JOIN classes c ON c.id = mc.class_id WHERE mc.material_id = ? ORDER BY c.sort_order, c.name',
+    [materialId]
+  )).map((r) => r.name);
   const tags = (await q(
     'SELECT tg.name FROM material_tags mt JOIN tags tg ON tg.id = mt.tag_id WHERE mt.material_id = ? ORDER BY tg.name',
     [materialId]
@@ -186,7 +233,7 @@ export async function snapshot(q, materialId) {
     'SELECT id, original_name FROM material_files WHERE material_id = ? AND removed_in_version IS NULL ORDER BY id',
     [materialId]
   )).map((r) => ({ id: r.id, name: r.original_name }));
-  return { ...m, streams, tags, files };
+  return { ...m, classes, streams, tags, files };
 }
 
 /** Verhoogt het versienummer en bewaart een momentopname. Geeft het nieuwe versienummer terug. */

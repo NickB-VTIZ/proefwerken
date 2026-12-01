@@ -84,6 +84,49 @@ const MATERIALS = [
   ['Koeltechniek: het koelproces in een log-p,h-diagram', 'Elektromechanica', '7de jaar (Se-n-Se)', '2025-2026', 'Proefwerk', 'nl', [], ['Koel- en warmtetechnieken'], 'gepubliceerd', ''],
 ];
 
+// [klas, leerjaar, richting]
+const CLASSES = [
+  ['1A', '1ste jaar', null], ['1B', '1ste jaar', null], ['2A', '2de jaar', null], ['2STEM', '2de jaar', 'STEM-technieken'],
+  ['3EM', '3de jaar', 'Elektromechanische technieken'], ['3ELE', '3de jaar', 'Elektriciteit'], ['3MT', '3de jaar', 'Mechanische technieken'],
+  ['3HT', '3de jaar', 'Houttechnieken'], ['3BT', '3de jaar', 'Bouwtechnieken'], ['3STEM', '3de jaar', 'STEM-technieken'],
+  ['4EM', '4de jaar', 'Elektromechanische technieken'], ['4ELE', '4de jaar', 'Elektriciteit'], ['4MT', '4de jaar', 'Mechanische technieken'],
+  ['4HT', '4de jaar', 'Houttechnieken'], ['4IW', '4de jaar', 'Industriële wetenschappen'],
+  ['5EM', '5de jaar', 'Elektromechanische technieken'], ['5EI', '5de jaar', 'Elektrische installaties'], ['5ET', '5de jaar', 'Elektrotechnieken'],
+  ['5MT', '5de jaar', 'Mechanische technieken'], ['5IW', '5de jaar', 'Industriële wetenschappen'],
+  ['6EM', '6de jaar', 'Elektromechanische technieken'], ['6EI', '6de jaar', 'Elektrische installaties'], ['6ET', '6de jaar', 'Elektrotechnieken'],
+  ['6MT', '6de jaar', 'Mechanische technieken'], ['6IW', '6de jaar', 'Industriële wetenschappen'],
+  ['7KWT', '7de jaar (Se-n-Se)', 'Koel- en warmtetechnieken'],
+];
+
+/**
+ * Demo-klassen + koppeling van demomateriaal aan klassen en periodes (v1.1.0).
+ * Idempotent: doet niets als er al klassen bestaan.
+ */
+export async function seedClasses(log = console.log) {
+  const [{ n }] = await query('SELECT COUNT(*) AS n FROM classes');
+  if (Number(n)) return;
+  const grades = Object.fromEntries((await query('SELECT id, name FROM grades')).map((r) => [r.name, r.id]));
+  const streams = Object.fromEntries((await query('SELECT id, name FROM streams')).map((r) => [r.name, r.id]));
+  if (!Object.keys(grades).length) return;
+  for (const [i, [name, grade, stream]] of CLASSES.entries()) {
+    await query('INSERT IGNORE INTO classes (name, grade_id, stream_id, sort_order) VALUES (?, ?, ?, ?)', [
+      name, grades[grade] ?? null, stream ? streams[stream] ?? null : null, i,
+    ]);
+  }
+  // demomateriaal zonder klas koppelen aan klassen van hetzelfde leerjaar (en richting indien opgegeven)
+  const mats = await query('SELECT id, grade_id FROM materials WHERE id NOT IN (SELECT material_id FROM material_classes)');
+  const periods = (await query('SELECT id FROM periods ORDER BY sort_order')).map((r) => r.id);
+  for (const m of mats) {
+    const ms = (await query('SELECT stream_id FROM material_streams WHERE material_id = ?', [m.id])).map((r) => r.stream_id);
+    let cls = await query('SELECT id, stream_id FROM classes WHERE grade_id = ? ORDER BY sort_order', [m.grade_id]);
+    if (ms.length) cls = cls.filter((c) => ms.includes(c.stream_id)).concat(cls.filter((c) => !c.stream_id)).slice(0, 3);
+    else cls = cls.slice(0, 2);
+    for (const c of cls) await query('INSERT IGNORE INTO material_classes (material_id, class_id) VALUES (?, ?)', [m.id, c.id]);
+    if (periods.length) await query('UPDATE materials SET period_id = COALESCE(period_id, ?) WHERE id = ?', [periods[m.id % 3], m.id]);
+  }
+  log(`[seed] ${CLASSES.length} demoklassen aangemaakt en gekoppeld aan ${mats.length} materialen.`);
+}
+
 // Minimale, geldige PDF met één regel tekst (zonder externe bibliotheek).
 export function makePdf(lines) {
   const esc = (s) => s.replace(/[\\()]/g, (c) => `\\${c}`).replace(/[^\x20-\x7e]/g, '?');
@@ -236,6 +279,7 @@ export async function seedDemo(log = console.log) {
     count++;
   }
   log(`[seed] ${count} demomaterialen, ${TEACHERS.length} fictieve leerkrachten aangemaakt.`);
+  await seedClasses(log);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {

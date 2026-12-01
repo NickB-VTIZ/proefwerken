@@ -24,6 +24,13 @@ test('meerdere filters tegelijk worden gecombineerd met AND', () => {
   for (const v of [3, 4, 2, 5, 1, 9, 6, 'nl', 'fr']) assert.ok(s.params.includes(v), `param ${v}`);
 });
 
+test('filters op klas en periode', () => {
+  const s = buildSearch({ klas: '4,5', period: '2' }, admin);
+  assert.match(s.where, /material_classes mcf/);
+  assert.match(s.where, /m.period_id IN \(\?\)/);
+  for (const v of [4, 5, 2]) assert.ok(s.params.includes(v));
+});
+
 test('tags: materiaal moet alle gekozen tags hebben', () => {
   const s = buildSearch({ tag: '11,12' }, admin);
   assert.equal((s.where.match(/mt.tag_id = \?/g) || []).length, 2);

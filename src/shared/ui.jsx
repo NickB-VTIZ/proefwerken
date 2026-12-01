@@ -319,9 +319,9 @@ export function MaterialTable({ items, anchor = false, extraCols = [], selectabl
             )}
             <th>Titel</th>
             <th>Vak</th>
-            <th>Leerjaar</th>
+            <th>Klas</th>
+            <th>Periode</th>
             <th>Schooljaar</th>
-            <th>Tags</th>
             {!hideAuthor && <th>Auteur</th>}
             <th className="num" title="Leerkrachten die dit nog gebruiken">In gebruik</th>
             <th>Gewijzigd</th>
@@ -350,9 +350,9 @@ export function MaterialTable({ items, anchor = false, extraCols = [], selectabl
                 </div>
               </td>
               <td>{m.subject || <span className="muted">—</span>}</td>
-              <td className="nowrap">{m.grade || '—'}</td>
+              <td className="small">{(m.classes || []).join(', ') || <span className="muted">—</span>}</td>
+              <td className="nowrap">{m.period || <span className="muted">—</span>}</td>
               <td className="nowrap">{m.schoolYear || '—'}</td>
-              <td className="small">{m.tags.slice(0, 4).map((t) => `#${t}`).join(' ') || <span className="muted">—</span>}</td>
               {!hideAuthor && <td className="nowrap">{m.author || '—'}</td>}
               <td className="num">{m.activeUsers}</td>
               <td className="nowrap">{fmtDate(m.updatedAt)}</td>

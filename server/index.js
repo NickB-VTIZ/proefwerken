@@ -23,10 +23,9 @@ async function main() {
   }
   if (config.seedDemo) {
     const [{ n }] = await query('SELECT COUNT(*) AS n FROM materials');
-    if (!Number(n)) {
-      const { seedDemo } = await import('./seed.js');
-      await seedDemo();
-    }
+    const { seedDemo, seedClasses } = await import('./seed.js');
+    if (!Number(n)) await seedDemo();
+    else await seedClasses(); // bestaande demo-installatie (v1.0.0) aanvullen met klassen
   }
   console.log(`[start] Smartschool-aanmelding: ${smartschoolConfigured() ? 'actief' : 'NIET geconfigureerd (SS_* leeg)'}`);
 
