@@ -1,0 +1,30 @@
+{
+  "name": "proefwerkenarchief",
+  "version": "1.0.0",
+  "description": "Proefwerkenarchief VTI Zandhoven — opslaan, terugvinden en hergebruiken van evaluatiemateriaal",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "start": "node server/index.js",
+    "migrate": "node server/migrate.js",
+    "seed": "node server/seed.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "dependencies": {
+    "busboy": "^1.6.0",
+    "mysql2": "^3.11.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.26.0",
+    "vite": "^5.4.0"
+  }
+}

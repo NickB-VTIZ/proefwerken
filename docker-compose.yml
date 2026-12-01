@@ -1,0 +1,52 @@
+# Proefwerkenarchief — VTI Zandhoven
+# Zelfde opbouw als het ICT-paspoort: app (Node.js) + MariaDB 10.11.
+# Alle gegevens staan in ./data (database + documenten) → één map om te back-uppen.
+services:
+  app:
+    # Versie wordt gekozen via APP_VERSION (beheerd door het app-dashboard).
+    # Zonder GHCR-toegang: `docker compose build app` bouwt lokaal uit de broncode.
+    image: ghcr.io/nickb-vtiz/proefwerkenarchief:${APP_VERSION:-latest}
+    build: .
+    container_name: proefwerkenarchief
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-proefwerken}
+      DB_USER: ${DB_USER:-proefwerken}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD ontbreekt in .env}
+      DATA_DIR: /data/files
+      TRUST_PROXY: "1"
+    volumes:
+      - ./data/files:/data/files
+    ports:
+      - "${APP_PORT:-3010}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  db:
+    image: mariadb:10.11
+    container_name: proefwerkenarchief-db
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: ${DB_NAME:-proefwerken}
+      MARIADB_USER: ${DB_USER:-proefwerken}
+      MARIADB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD ontbreekt in .env}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?DB_ROOT_PASSWORD ontbreekt in .env}
+      TZ: Europe/Brussels
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    volumes:
+      - ./data/mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
